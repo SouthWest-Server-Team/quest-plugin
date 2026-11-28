@@ -1,75 +1,43 @@
 package com.xinantown.quest;
 
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
+import com.xinantown.quest.persistence.WarehouseStore;
+import com.xinantown.quest.persistence.YamlWarehouseStore;
 import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
-import java.util.Base64;
 import java.util.logging.Logger;
 
 /**
  * Persists shared warehouse contents per quest.
+ *
+ * <p>落盘细节交给 {@link WarehouseStore}（生产用 {@link YamlWarehouseStore}）；
+ * 本类只做参数转交，物品序列化格式属于存储实现。
  */
 public class WarehouseManager {
 
     private final Logger logger;
-    private final File folder;
+    private final WarehouseStore store;
 
     public WarehouseManager(File dataFolder, Logger logger) {
-        this.folder = new File(dataFolder, "warehouses");
+        this(new YamlWarehouseStore(dataFolder, logger), logger);
+    }
+
+    /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
+    WarehouseManager(WarehouseStore store, Logger logger) {
+        this.store = store;
         this.logger = logger;
-        if (!this.folder.exists()) this.folder.mkdirs();
     }
 
     public Map<Integer, ItemStack> load(UUID questId) {
-        Map<Integer, ItemStack> items = new LinkedHashMap<>();
-        File f = new File(folder, questId + ".yml");
-        if (!f.exists()) return items;
-
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(f);
-        for (String key : cfg.getKeys(false)) {
-            try {
-                int slot = Integer.parseInt(key);
-                Object raw = cfg.get(key);
-                ItemStack item;
-                if (raw instanceof String s && !s.isEmpty()) {
-                    item = ItemStack.deserializeBytes(Base64.getDecoder().decode(s));
-                } else if (raw instanceof ConfigurationSection) {
-                    item = cfg.getItemStack(key);
-                } else {
-                    item = null;
-                }
-                if (item != null && item.getType() != org.bukkit.Material.AIR) {
-                    items.put(slot, item);
-                }
-            } catch (Exception ex) {
-                logger.warning("Failed to load warehouse item at slot " + key + ": " + ex.getMessage());
-            }
-        }
-        return items;
+        return store.load(questId);
     }
 
     public void save(UUID questId, Map<Integer, ItemStack> items) {
-        YamlConfiguration cfg = new YamlConfiguration();
-        for (var e : items.entrySet()) {
-            if (e.getValue() != null && e.getValue().getType() != org.bukkit.Material.AIR) {
-                try {
-                    cfg.set(String.valueOf(e.getKey()), Base64.getEncoder().encodeToString(e.getValue().clone().serializeAsBytes()));
-                } catch (Exception ex) {
-                    logger.warning("Failed to serialize warehouse item at slot " + e.getKey() + ": " + ex.getMessage());
-                }
-            }
-        }
-        try { cfg.save(new File(folder, questId + ".yml")); } catch (IOException ex) {
-            logger.severe("Failed to save warehouse: " + ex.getMessage());
-        }
+        store.save(questId, items);
     }
 
     public void delete(UUID questId) {
-        File f = new File(folder, questId + ".yml");
-        if (f.exists()) f.delete();
+        store.delete(questId);
     }
 }
