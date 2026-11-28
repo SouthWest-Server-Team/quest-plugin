@@ -23,10 +23,6 @@
             <url>https://repo.papermc.io/repository/maven-public/</url>
         </repository>
         <repository>
-            <id>leaf-local-api</id>
-            <url>file:///D:/SST/server/XiNanTown/libraries/</url>
-        </repository>
-        <repository>
             <id>glaremasters</id>
             <url>https://repo.glaremasters.me/repository/towny/</url>
         </repository>
@@ -37,10 +33,32 @@
     </repositories>
 
     <dependencies>
+        <!-- Mockito inline inspects the full Player/JavaPlugin type hierarchy. -->
         <dependency>
-            <groupId>cn.dreeam.leaf</groupId>
-            <artifactId>leaf-api</artifactId>
+            <groupId>net.kyori</groupId><artifactId>adventure-text-minimessage</artifactId><version>4.26.1</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.kyori</groupId><artifactId>adventure-text-logger-slf4j</artifactId><version>4.26.1</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.slf4j</groupId><artifactId>slf4j-api</artifactId><version>2.0.17</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId><artifactId>log4j-api</artifactId><version>2.25.3</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.mockito</groupId><artifactId>mockito-core</artifactId><version>5.14.2</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.papermc.paper</groupId>
+            <artifactId>paper-api</artifactId>
             <version>1.21.11-R0.1-SNAPSHOT</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.palmergames.bukkit.towny</groupId>
+            <artifactId>towny</artifactId>
+            <version>0.103.1.2</version>
             <scope>provided</scope>
         </dependency>
         <dependency>
@@ -66,6 +84,29 @@
         <dependency><groupId>net.kyori</groupId><artifactId>adventure-api</artifactId><version>4.26.1</version><scope>provided</scope></dependency>
         <dependency><groupId>net.md-5</groupId><artifactId>bungeecord-chat</artifactId><version>1.21-R0.2-deprecated+build.21</version><scope>provided</scope></dependency>
         <dependency><groupId>org.yaml</groupId><artifactId>snakeyaml</artifactId><version>2.4</version><scope>test</scope></dependency>
+        <!-- 结算调用点测试：经济系统替身 + Bukkit 静态替身（mockStatic）。
+             Mockito 5 默认即 inline mock maker，可 mock static / final，无需 mockito-inline。 -->
+        <dependency>
+            <groupId>org.mockito</groupId>
+            <artifactId>mockito-core</artifactId>
+            <version>5.10.0</version>
+            <scope>test</scope>
+        </dependency>
+        <!-- 给 Bukkit 接口 mock 用的 adventure 运行时：Player/CommandSender 等方法签名里引用了
+             minimessage 的 TagResolver、gson 的 GsonComponentSerializer（服务端自己带，API jar 不带）。
+             仅 test scope，`provided` 的引用不会进产物。 -->
+        <dependency>
+            <groupId>net.kyori</groupId>
+            <artifactId>adventure-text-minimessage</artifactId>
+            <version>4.26.1</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>net.kyori</groupId>
+            <artifactId>adventure-text-serializer-gson</artifactId>
+            <version>4.26.1</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -78,6 +119,13 @@
                 <configuration>
                     <release>21</release>
                 </configuration>
+            </plugin>
+            <!-- JUnit 5 测试需要 surefire 3.x；不固定版本时 Maven 3.8.7 的默认版（2.12.4）
+                 认不出 JUnit Platform，会把「一条都没跑」当成功。 -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
             </plugin>
         </plugins>
     </build>
