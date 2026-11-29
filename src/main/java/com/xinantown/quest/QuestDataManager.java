@@ -50,7 +50,8 @@ public class QuestDataManager {
 
     public synchronized List<Quest> loadAll() {
         if (cache != null) return new ArrayList<>(cache);
-        cache = store.loadAll();
+        // 防御性拷贝：store 可能把内部列表直接交出来，缓存不能是它的别名。
+        cache = new ArrayList<>(store.loadAll());
         return new ArrayList<>(cache);
     }
 

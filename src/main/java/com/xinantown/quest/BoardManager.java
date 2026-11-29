@@ -18,7 +18,6 @@ import java.util.logging.Logger;
  */
 public class BoardManager {
 
-    private final Logger logger;
     private final BoardStore store;
     private final Map<String, Board> boards = new LinkedHashMap<>(); // id → board
     private int nextId = 1;
@@ -31,7 +30,6 @@ public class BoardManager {
     /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
     BoardManager(BoardStore store, Logger logger) {
         this.store = store;
-        this.logger = logger;
         load();
     }
 

@@ -17,7 +17,6 @@ import java.util.logging.Logger;
  */
 public class ViolationManager {
 
-    private final Logger logger;
     private final ViolationStore store;
     private final Map<String, ViolationRecord> records = new HashMap<>();
 
@@ -28,7 +27,6 @@ public class ViolationManager {
     /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
     ViolationManager(ViolationStore store, Logger logger) {
         this.store = store;
-        this.logger = logger;
         load();
     }
 

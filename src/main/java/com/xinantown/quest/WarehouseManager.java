@@ -16,7 +16,6 @@ import java.util.logging.Logger;
  */
 public class WarehouseManager {
 
-    private final Logger logger;
     private final WarehouseStore store;
 
     public WarehouseManager(File dataFolder, Logger logger) {
@@ -26,7 +25,6 @@ public class WarehouseManager {
     /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
     WarehouseManager(WarehouseStore store, Logger logger) {
         this.store = store;
-        this.logger = logger;
     }
 
     public Map<Integer, ItemStack> load(UUID questId) {
