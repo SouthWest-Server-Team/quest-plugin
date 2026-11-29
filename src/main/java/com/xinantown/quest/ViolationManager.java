@@ -1,27 +1,32 @@
 package com.xinantown.quest;
 
-import org.bukkit.Bukkit;
-import org.bukkit.configuration.file.YamlConfiguration;
+import com.xinantown.quest.persistence.ViolationStore;
+import com.xinantown.quest.persistence.YamlViolationStore;
 import org.bukkit.entity.Player;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
 import java.util.logging.Logger;
 
 /**
  * Tracks violation counts per town for CasusBelli integration.
  * Violated towns cannot accept town quests for 1 day × violationCount.
+ *
+ * <p>落盘交给 {@link ViolationStore}（生产用 {@link YamlViolationStore}）；
+ * 计数与封禁时长是领域规则，提示玩家也是领域行为，都不进存储层。
  */
 public class ViolationManager {
 
-    private final Logger logger;
-    private final File file;
+    private final ViolationStore store;
     private final Map<String, ViolationRecord> records = new HashMap<>();
 
     public ViolationManager(File dataFolder, Logger logger) {
-        this.file = new File(dataFolder, "violations.yml");
-        this.logger = logger;
+        this(new YamlViolationStore(dataFolder, logger), logger);
+    }
+
+    /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
+    ViolationManager(ViolationStore store, Logger logger) {
+        this.store = store;
         load();
     }
 
@@ -59,25 +64,22 @@ public class ViolationManager {
     }
 
     private void load() {
-        if (!file.exists()) return;
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
-        for (String key : cfg.getKeys(false)) {
+        records.clear();
+        for (var e : store.load().entrySet()) {
             ViolationRecord r = new ViolationRecord();
-            r.count = cfg.getInt(key + ".count", 0);
-            r.bannedUntil = cfg.getLong(key + ".bannedUntil", 0);
-            records.put(key, r);
+            r.count = e.getValue().count();
+            r.bannedUntil = e.getValue().bannedUntil();
+            records.put(e.getKey(), r);
         }
     }
 
     private void save() {
-        YamlConfiguration cfg = new YamlConfiguration();
+        // 存储层只认不可变记录：先快照再交出去，避免它持有本类可变字段的引用。
+        Map<String, ViolationStore.Record> snapshot = new LinkedHashMap<>();
         for (var e : records.entrySet()) {
-            cfg.set(e.getKey() + ".count", e.getValue().count);
-            cfg.set(e.getKey() + ".bannedUntil", e.getValue().bannedUntil);
+            snapshot.put(e.getKey(), new ViolationStore.Record(e.getValue().count, e.getValue().bannedUntil));
         }
-        try { cfg.save(file); } catch (IOException ex) {
-            logger.severe("Failed to save violations: " + ex.getMessage());
-        }
+        store.save(snapshot);
     }
 
     private static class ViolationRecord {
