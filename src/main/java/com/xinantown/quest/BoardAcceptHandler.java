@@ -144,7 +144,9 @@ public class BoardAcceptHandler implements Listener {
         if (econ == null) { player.sendMessage("§c经济系统未就绪。"); return; }
         double deposit = SettlementRules.acceptorPrepayment(quest.deposit());
         if (!econ.has(player, deposit)) { player.sendMessage("§c余额不足！需要 $" + String.format("%.0f", deposit)); return; }
-        econ.withdrawPlayer(player, deposit);
+        if (!QuestPrepayment.confirmed(player, econ.withdrawPlayer(player, deposit))) {
+            return;
+        }
 
         long newDeadline = System.currentTimeMillis() + 86400000L * plugin.getConfig().getInt("complete-deadline-days", 7);
         var accepted = quest.accept(player.getUniqueId(), player.getName(), quest.isTownQuest(), newDeadline);

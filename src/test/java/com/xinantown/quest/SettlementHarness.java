@@ -50,13 +50,13 @@ import static org.mockito.Mockito.when;
  * <p>做法（不改任何生产代码）：</p>
  * <ul>
  *   <li>经济系统替身：{@code Economy} 被 Mockito mock，{@code withdrawPlayer}/{@code depositPlayer}
- *       每次调用按顺序记成 {@link Money} 一条账，返回 SUCCESS；{@code has()} 可开关，用来验证 fail-closed 守卫。</li>
+ *       每次调用按顺序记成 {@link Money} 一条账，默认返回 SUCCESS；{@code has()} 可开关，用来验证 fail-closed 守卫。</li>
  *   <li>Bukkit 静态替身：{@code mockStatic(Bukkit.class)} 提供 {@code ServicesManager}（注册经济替身）、
  *       {@code getOfflinePlayer}、{@code getPlayer}（一律 null，跳过在线播报）、{@code getPluginManager}（事件黑洞）、
  *       {@code getItemFactory}（委托卷的 ItemMeta 替身）。</li>
  *   <li>Towny 静态替身：{@code mockStatic(TownyAPI.class)}，{@code getTown()} 返回 null —— 个人委托，
  *       不触发城邦违约记账（这条不对称另有用例钉住）。</li>
- *   <li>私有方法缝隙：{@code handleApprove/handleTerminate/handleCancel/accept} 是 private，
+ *   <li>私有方法缝隙：{@code handleApprove/handleTerminate/handleCancel} 是 private，
  *       用 {@link #invokePrivate} 反射调用；入口事件（{@code InventoryClickEvent}）与金额无关，不在这里复刻。</li>
  * </ul>
  *
@@ -87,6 +87,7 @@ final class SettlementHarness implements AutoCloseable {
     private final Map<UUID, String> names = new LinkedHashMap<>();
     private final List<Money> ledger = new ArrayList<>();
     private boolean canAfford = true;
+    private boolean rejectWithdrawals;
     private boolean economyAvailable = true;
     /** 玩家城邦视图（默认「不知道」）：城邦委托的接取前置用它区分「非本城邦成员 / 被封禁」。 */
     private final Map<UUID, com.xinantown.quest.town.PlayerTownView> towns = new HashMap<>();
@@ -285,9 +286,21 @@ final class SettlementHarness implements AutoCloseable {
 
     /** 接取（告示牌路径）→ 命中 {@code BoardAcceptHandler.accept}。 */
     Quest acceptViaBoard(Player acceptor, Quest quest) {
-        BoardAcceptHandler handler = new BoardAcceptHandler(plugin, boardManager,
-                mock(BoardDisplayManager.class), data);
-        invokePrivate(handler, "accept", new Class<?>[]{Player.class, Quest.class}, acceptor, quest);
+        var board = new com.xinantown.quest.model.Board("fixture", "world", 0, 64, 0,
+                "display", 1, com.xinantown.quest.model.QuestFilter.ALL);
+        var display = mock(BoardDisplayManager.class);
+        when(display.getQuestForBoard(board.id())).thenReturn(quest);
+        var location = new org.bukkit.Location(null, 0, 64, 0);
+        var block = mock(org.bukkit.block.Block.class);
+        when(block.getLocation()).thenReturn(location);
+        when(boardManager.findBoard(location)).thenReturn(board);
+        var click = mock(org.bukkit.event.player.PlayerInteractEvent.class);
+        when(click.getAction()).thenReturn(org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK);
+        when(click.getClickedBlock()).thenReturn(block);
+        when(click.getPlayer()).thenReturn(acceptor);
+        var handler = new BoardAcceptHandler(plugin, boardManager, display, data);
+        handler.onPlayerInteract(click); // 展示
+        handler.onPlayerInteract(click); // 确认
         return quest();
     }
 
@@ -399,6 +412,11 @@ final class SettlementHarness implements AutoCloseable {
     /** 关掉 {@code has()}：验证「余额不足 → 一个钱都不动」。 */
     void setCanAfford(boolean value) {
         this.canAfford = value;
+    }
+
+    /** 余额查询成功但服务提供方明确拒绝预扣；仅记录一次请求，不记作已扣款。 */
+    void rejectWithdrawals() {
+        rejectWithdrawals = true;
     }
 
     /** 关掉经济服务注册：验证 {@code econ == null} 时不扣款。 */
@@ -587,6 +605,10 @@ final class SettlementHarness implements AutoCloseable {
 
     private EconomyResponse record(String op, Object who, Object amount) {
         UUID id = ((OfflinePlayer) who).getUniqueId();
+        if (rejectWithdrawals && op.equals("WITHDRAW")) {
+            ledger.add(new Money("DECLINED", id, ((Number) amount).doubleValue()));
+            return new EconomyResponse(0, 0, EconomyResponse.ResponseType.FAILURE, "declined");
+        }
         ledger.add(new Money(op, id, ((Number) amount).doubleValue()));
         return new EconomyResponse(((Number) amount).doubleValue(), 0,
                 EconomyResponse.ResponseType.SUCCESS, "");

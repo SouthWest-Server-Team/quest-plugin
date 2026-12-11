@@ -154,6 +154,41 @@ class SettlementGuardLedgerTest {
         }
     }
 
+    @Test
+    void declinedPublishReportsUnconfirmedAndDoesNotCreateQuest() {
+        try (var h = new SettlementHarness(dataDir)) {
+            var player = h.player("发布方");
+            h.rejectWithdrawals();
+            assertNull(h.publishOrNull(player, 500, 100));
+            assertEquals(List.of("DECLINED 发布方 600.0"), h.ledgerLines());
+            verify(player).sendMessage(contains("预扣款未获确认"));
+            verify(player, never()).sendMessage(contains("已创建"));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void declinedAcceptKeepsQuestOpenAndReportsUnconfirmed(boolean viaBoard) {
+        try (var h = new SettlementHarness(dataDir)) {
+            var posted = h.publish(h.player("发布方"), 500, 100);
+            var player = h.player("接取方");
+            h.rejectWithdrawals();
+            assertEquals(posted, viaBoard ? h.acceptViaBoard(player, posted) : h.acceptViaCommand(player, posted));
+            assertEquals(List.of("WITHDRAW 发布方 600.0", "DECLINED 接取方 100.0"), h.ledgerLines());
+            verify(player).sendMessage(contains("预扣款未获确认"));
+            verify(player, never()).sendMessage(contains("已接取"));
+        }
+    }
+
+    @Test
+    void missingReceiptIsNotAConfirmation() {
+        try (var h = new SettlementHarness(dataDir)) {
+            var player = h.player("玩家");
+            org.junit.jupiter.api.Assertions.assertFalse(QuestPrepayment.confirmed(player, null));
+            verify(player).sendMessage(contains("预扣款未获确认"));
+        }
+    }
+
     // ==================== 2. 批允许方不符 / 状态不符 ====================
 
     @Test
