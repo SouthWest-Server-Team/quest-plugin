@@ -422,6 +422,16 @@ final class SettlementHarness implements AutoCloseable {
     /** 关掉经济服务注册：验证 {@code econ == null} 时不扣款。 */
     void setEconomyAvailable(boolean value) {
         this.economyAvailable = value;
+        clickGui = gui(); // The GUI looks up the provider once at construction.
+    }
+
+    void online(Player player) {
+        var id = player.getUniqueId();
+        bukkit.when(() -> Bukkit.getPlayer(id)).thenReturn(player);
+    }
+
+    WarehouseManager warehouse() {
+        return warehouse;
     }
 
     /** 改 config 值（例如罚金系数），验证系数确实是从配置读的。 */

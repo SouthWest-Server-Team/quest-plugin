@@ -7,6 +7,7 @@ import net.md_5.bungee.api.chat.ComponentBuilder;
 import net.md_5.bungee.api.chat.HoverEvent;
 import net.md_5.bungee.api.chat.TextComponent;
 import net.milkbowl.vault.economy.Economy;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
@@ -314,26 +315,38 @@ public class QuestGuiManager implements Listener {
 
         // Transfer warehouse items to publisher
         Map<Integer, ItemStack> items = plugin.getWarehouseManager().load(quest.id());
+        String delivery = "本次未向背包发放物品。";
         if (!items.isEmpty() && player.isOnline()) {
+            boolean hadOverflow = false;
             for (ItemStack item : items.values()) {
                 Map<Integer, ItemStack> leftover = player.getInventory().addItem(item);
                 for (ItemStack overflow : leftover.values()) {
+                    hadOverflow = true;
                     player.getWorld().dropItemNaturally(player.getLocation(), overflow);
                 }
             }
             plugin.getWarehouseManager().delete(quest.id());
+            delivery = hadOverflow ? "背包未全部收下，请核对脚下的剩余物品。" : "本次发放的物品已放入背包。";
         }
 
+        EconomyResponse refund = null;
+        EconomyResponse payout = null;
         if (econ != null) {
-            econ.depositPlayer(player, SettlementRules.publisherRefundOnComplete(quest.deposit()));
-            econ.depositPlayer(Bukkit.getOfflinePlayer(quest.acceptorId()), SettlementRules.acceptorPayoutOnComplete(quest.deposit(), quest.reward()));
+            refund = econ.depositPlayer(player, SettlementRules.publisherRefundOnComplete(quest.deposit()));
+            payout = econ.depositPlayer(Bukkit.getOfflinePlayer(quest.acceptorId()), SettlementRules.acceptorPayoutOnComplete(quest.deposit(), quest.reward()));
         }
         updateQuest(player, quest.complete());
         Bukkit.getPluginManager().callEvent(new com.xinantown.quest.event.QuestCompletedEvent(quest));
         QuestScroll.removeFromInventory(player, quest.id(), plugin);
         player.closeInventory();
-        player.sendMessage("§a委托已完成！物品已发放到你的背包。");
-        if (acceptor != null) acceptor.sendMessage("§a[委托] §6" + quest.title() + " §a已完成！报酬+押金已到账。");
+        player.sendMessage("§a你已同意这项委托。" + delivery + " 押金返还：" + receiptMessage(refund));
+        if (acceptor != null) acceptor.sendMessage("§a[委托] §6" + quest.title()
+                + " §a发布方已同意。报酬和押金发放：" + receiptMessage(payout));
+    }
+
+    private static String receiptMessage(EconomyResponse receipt) {
+        return receipt != null && receipt.transactionSuccess()
+                ? "经济服务返回成功。" : "§e未取得成功回执，请核对流水。";
     }
 
     private void handleReject(Player player, Quest quest) {
