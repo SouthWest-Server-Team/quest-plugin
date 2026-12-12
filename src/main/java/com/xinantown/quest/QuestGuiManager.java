@@ -345,7 +345,7 @@ public class QuestGuiManager implements Listener {
     }
 
     private static String receiptMessage(EconomyResponse receipt) {
-        return receipt != null && receipt.transactionSuccess()
+        return QuestPrepayment.isSuccess(receipt)
                 ? "经济服务返回成功。" : "§e未取得成功回执，请核对流水。";
     }
 

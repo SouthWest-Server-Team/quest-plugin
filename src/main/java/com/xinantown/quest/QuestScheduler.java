@@ -2,8 +2,8 @@ package com.xinantown.quest;
 
 import com.xinantown.quest.model.Quest;
 import com.xinantown.quest.model.QuestStatus;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitTask;
 
@@ -31,6 +31,7 @@ public class QuestScheduler implements Runnable {
     @Override
     public void run() {
         List<Quest> all = new ArrayList<>(dataManager.loadAll());
+        List<Runnable> receiptWarnings = new ArrayList<>();
         boolean changed = false;
 
         for (int i = 0; i < all.size(); i++) {
@@ -53,7 +54,9 @@ public class QuestScheduler implements Runnable {
                 if (q.status() == QuestStatus.OPEN) {
                     // Return deposit
                     var econ = Bukkit.getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
-                    if (econ != null) econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.publisherId()), SettlementRules.publisherRefundOnExpireBeforeAccepted(q.deposit(), q.reward()));
+                    EconomyResponse refund = econ == null ? null
+                            : econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.publisherId()), SettlementRules.publisherRefundOnExpireBeforeAccepted(q.deposit(), q.reward()));
+                    warnIfUnconfirmed(receiptWarnings, q.publisherId(), q.title(), "押金和报酬退还", refund);
                 }
                 if (q.status() == QuestStatus.ACCEPTED && q.acceptorId() != null) {
                     // Register violation for acceptor（经交互层取城邦，不直连 Towny 内部类）
@@ -61,12 +64,18 @@ public class QuestScheduler implements Runnable {
                     if (townName != null) plugin.getViolationManager().addViolation(townName);
 
                     var econ = Bukkit.getServicesManager().getRegistration(net.milkbowl.vault.economy.Economy.class);
+                    EconomyResponse debit = null;
+                    EconomyResponse credit = null;
+                    EconomyResponse refund = null;
                     if (econ != null) {
                         double penalty = SettlementRules.acceptorExpirePenalty(q.reward(), plugin.getConfig().getDouble("cancel-penalty-acceptor", 3.0));
-                        econ.getProvider().withdrawPlayer(Bukkit.getOfflinePlayer(q.acceptorId()), penalty);
-                        econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.publisherId()), SettlementRules.publisherReceiptsOnExpireAccepted(penalty, q.deposit(), q.reward()));
-                        econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.acceptorId()), SettlementRules.acceptorRefundOnExpireAccepted(q.deposit()));
+                        debit = econ.getProvider().withdrawPlayer(Bukkit.getOfflinePlayer(q.acceptorId()), penalty);
+                        credit = econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.publisherId()), SettlementRules.publisherReceiptsOnExpireAccepted(penalty, q.deposit(), q.reward()));
+                        refund = econ.getProvider().depositPlayer(Bukkit.getOfflinePlayer(q.acceptorId()), SettlementRules.acceptorRefundOnExpireAccepted(q.deposit()));
                     }
+                    warnIfUnconfirmed(receiptWarnings, q.acceptorId(), q.title(), "超时罚款扣除", debit);
+                    warnIfUnconfirmed(receiptWarnings, q.publisherId(), q.title(), "罚款、押金和报酬合计入账", credit);
+                    warnIfUnconfirmed(receiptWarnings, q.acceptorId(), q.title(), "押金返还", refund);
                 }
             }
         }
@@ -75,6 +84,15 @@ public class QuestScheduler implements Runnable {
 
         // Update scroll lore for online players
         updateScrollLore(all);
+        // 新提示放到原有处理之后，避免发送消息影响本轮结算与保存。
+        receiptWarnings.forEach(Runnable::run);
+    }
+
+    private void warnIfUnconfirmed(List<Runnable> warnings, UUID recipient, String title, String action,
+                                   EconomyResponse receipt) {
+        if (!QuestPrepayment.isSuccess(receipt)) {
+            warnings.add(() -> notify(recipient, "§e[委托] §6" + title + " §e" + action + "未取得成功回执，请核对流水。"));
+        }
     }
 
     private void updateScrollLore(List<Quest> all) {

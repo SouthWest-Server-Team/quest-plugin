@@ -22,7 +22,7 @@ class QuestApprovalReceiptTest {
     @TempDir Path dir;
 
     @ParameterizedTest
-    @CsvSource({"success,failure", "failure,success", "missing,missing", "absent,absent"})
+    @CsvSource({"success,failure", "failure,success", "missing,missing", "untyped,success", "absent,absent"})
     void eachPartyHearsOnlyItsOwnCreditReceipt(String refund, String payout) {
         try (var h = new SettlementHarness(dir)) {
             var pub = h.player("发布方");
@@ -85,6 +85,7 @@ class QuestApprovalReceiptTest {
 
     private static EconomyResponse response(String state) {
         if (state.equals("missing")) return null;
+        if (state.equals("untyped")) return new EconomyResponse(0, 0, null, "");
         return new EconomyResponse(0, 0, state.equals("success") ? EconomyResponse.ResponseType.SUCCESS
                 : EconomyResponse.ResponseType.FAILURE, "");
     }

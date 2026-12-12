@@ -3,6 +3,7 @@ package com.xinantown.quest;
 import com.xinantown.quest.model.Quest;
 import com.xinantown.quest.model.QuestStatus;
 import com.xinantown.quest.town.PlayerTownView;
+import net.milkbowl.vault.economy.EconomyResponse;
 import org.bukkit.Material;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,8 +16,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 /**
  * <b>特征化测试 · 结算前置拒绝路径</b>：每一项守卫被触发时，<b>经济接口上一条调用都不许发出</b>，
@@ -177,6 +181,25 @@ class SettlementGuardLedgerTest {
             assertEquals(List.of("WITHDRAW 发布方 600.0", "DECLINED 接取方 100.0"), h.ledgerLines());
             verify(player).sendMessage(contains("预扣款未获确认"));
             verify(player, never()).sendMessage(contains("已接取"));
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"publish", "board", "command"})
+    void untypedPrepaymentLeavesTheQuestUnchanged(String entry) {
+        try (var h = new SettlementHarness(dataDir)) {
+            var player = h.player("玩家");
+            var posted = entry.equals("publish") ? null : h.publish(h.player("发布方"), 500, 100);
+            double amount = posted == null ? 600d : 100d;
+            clearInvocations(h.economy());
+            doReturn(new EconomyResponse(0, 0, null, "")).when(h.economy()).withdrawPlayer(player, amount);
+
+            if (posted == null) assertNull(h.publishOrNull(player, 500, 100));
+            else assertEquals(posted, entry.equals("board") ? h.acceptViaBoard(player, posted) : h.acceptViaCommand(player, posted));
+            verify(player).sendMessage(contains("预扣款未获确认"));
+            verify(h.economy()).has(player, amount);
+            verify(h.economy()).withdrawPlayer(player, amount);
+            verifyNoMoreInteractions(h.economy());
         }
     }
 
