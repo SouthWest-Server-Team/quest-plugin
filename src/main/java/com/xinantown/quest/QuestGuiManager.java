@@ -393,9 +393,11 @@ public class QuestGuiManager implements Listener {
     }
 
     private void handleTerminate(Player player, Quest quest) {
+        EconomyResponse publisherRefund = null;
+        EconomyResponse acceptorRefund = null;
         if (econ != null) {
-            econ.depositPlayer(player, SettlementRules.publisherRefundOnTerminate(quest.deposit()));
-            econ.depositPlayer(Bukkit.getOfflinePlayer(quest.acceptorId()), SettlementRules.acceptorRefundOnTerminate(quest.deposit()));
+            publisherRefund = econ.depositPlayer(player, SettlementRules.publisherRefundOnTerminate(quest.deposit()));
+            acceptorRefund = econ.depositPlayer(Bukkit.getOfflinePlayer(quest.acceptorId()), SettlementRules.acceptorRefundOnTerminate(quest.deposit()));
         }
         updateQuest(player, quest.cancel());
         Bukkit.getPluginManager().callEvent(new com.xinantown.quest.event.QuestCompletedEvent(quest));
@@ -406,41 +408,40 @@ public class QuestGuiManager implements Listener {
         }
         QuestScroll.removeFromInventory(player, quest.id(), plugin);
         player.closeInventory();
-        player.sendMessage("§c委托已终止，双方押金已退还。");
+        player.sendMessage("§e终止操作。你的押金返还：" + receiptMessage(publisherRefund)
+                + " 接取方押金返还：" + receiptMessage(acceptorRefund));
     }
 
     private void handleCancel(Player player, Quest quest) {
-        boolean isPublisher = quest.publisherId().equals(player.getUniqueId());
-        if (econ != null) {
-            if (quest.status() == QuestStatus.ACCEPTED) {
-                if (isPublisher) {
-                    double penalty = SettlementRules.publisherCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-publisher", 0.5));
-                    if (!econ.has(player, penalty)) {
-                        player.sendMessage("§c余额不足，无法支付取消罚款 $" + String.format("%.0f", penalty));
-                        return;
-                    }
-                    econ.withdrawPlayer(player, penalty);
-                    econ.depositPlayer(Bukkit.getOfflinePlayer(quest.acceptorId()), penalty);
-                    econ.depositPlayer(player, SettlementRules.cancellerRefund(quest.deposit())); // 退回押金
-                    player.sendMessage("§c委托已取消，罚款 $" + String.format("%.0f", penalty) + " 已支付，押金已退还。");
-                } else {
-                    // Acceptor cancel
-                    double penalty = SettlementRules.acceptorCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-acceptor", 3.0));
-                    if (!econ.has(player, penalty)) {
-                        player.sendMessage("§c余额不足，无法支付取消罚款 $" + String.format("%.0f", penalty));
-                        return;
-                    }
-                    econ.withdrawPlayer(player, penalty);
-                    econ.depositPlayer(Bukkit.getOfflinePlayer(quest.publisherId()), penalty);
-                    econ.depositPlayer(player, SettlementRules.cancellerRefund(quest.deposit())); // 退回押金
-                    player.sendMessage("§c委托已取消，罚款 $" + String.format("%.0f", penalty) + " 已支付，押金已退还。");
+        String message;
+        if (quest.status() == QuestStatus.ACCEPTED) {
+            boolean isPublisher = quest.publisherId().equals(player.getUniqueId());
+            String fee = "罚款";
+            EconomyResponse debit = null;
+            EconomyResponse compensation = null;
+            EconomyResponse refund = null;
+            if (econ != null) {
+                double penalty = isPublisher
+                        ? SettlementRules.publisherCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-publisher", 0.5))
+                        : SettlementRules.acceptorCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-acceptor", 3.0));
+                if (!econ.has(player, penalty)) {
+                    player.sendMessage("§c余额不足，无法支付取消罚款 $" + String.format("%.0f", penalty));
+                    return;
                 }
-            } else {
-                // Not yet accepted — just refund deposit
-                econ.depositPlayer(player, SettlementRules.publisherRefundOnWithdraw(quest.deposit()));
-                player.sendMessage("§e委托已撤回，押金已退还。");
+                debit = econ.withdrawPlayer(player, penalty);
+                compensation = econ.depositPlayer(Bukkit.getOfflinePlayer(isPublisher ? quest.acceptorId() : quest.publisherId()), penalty);
+                refund = econ.depositPlayer(player, SettlementRules.cancellerRefund(quest.deposit()));
+                fee += " $" + String.format("%.0f", penalty);
             }
+            message = "§e取消操作。" + fee + "扣除：" + receiptMessage(debit)
+                    + " 对方收取罚款：" + receiptMessage(compensation) + " 你的押金返还：" + receiptMessage(refund);
+        } else {
+            EconomyResponse refund = econ == null ? null
+                    : econ.depositPlayer(player, SettlementRules.publisherRefundOnWithdraw(quest.deposit()));
+            message = (quest.status() == QuestStatus.OPEN ? "§e撤回操作。" : "§e取消操作。")
+                    + "你的押金返还：" + receiptMessage(refund);
         }
+        player.sendMessage(message);
         updateQuest(player, quest.cancel());
         Bukkit.getPluginManager().callEvent(new com.xinantown.quest.event.QuestCompletedEvent(quest));
         // 移除双方委托卷
