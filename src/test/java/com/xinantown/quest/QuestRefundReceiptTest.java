@@ -129,6 +129,32 @@ class QuestRefundReceiptTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void cancellationShowsTheSameFractionalPenaltyAsTheVaultRequest(boolean affordable) {
+        try (var h = new SettlementHarness(dir)) {
+            var pub = h.player("发布方");
+            var acc = h.player("接取方");
+            h.publish(pub, 101, 100);
+            h.acceptViaBoard(acc, h.quest());
+            h.setCanAfford(affordable);
+            clearInvocations(h.economy());
+            h.openWarehouse(pub, h.quest());
+            assertTrue(h.clickButton(pub, "§c取消委托"));
+
+            verify(h.economy()).has(pub, 50.5d);
+            if (affordable) {
+                verify(h.economy()).withdrawPlayer(pub, 50.5d);
+                verify(pub).sendMessage(contains("罚款 $50.5扣除：经济服务返回成功"));
+                assertEquals(QuestStatus.CANCELLED, h.quest().status());
+            } else {
+                verify(pub).sendMessage("§c余额不足，无法支付取消罚款 $50.5");
+                verifyNoMoreInteractions(h.economy());
+                assertEquals(QuestStatus.ACCEPTED, h.quest().status());
+            }
+        }
+    }
+
     @Test
     void ordinaryCancellationKeepsItsReceiptBeforeTheStateChange() {
         try (var h = new SettlementHarness(dir)) {

@@ -424,14 +424,14 @@ public class QuestGuiManager implements Listener {
                 double penalty = isPublisher
                         ? SettlementRules.publisherCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-publisher", 0.5))
                         : SettlementRules.acceptorCancelPenalty(quest.reward(), plugin.getConfig().getDouble("cancel-penalty-acceptor", 3.0));
+                fee += " $" + (penalty == Math.rint(penalty) ? String.format("%.0f", penalty) : Double.toString(penalty));
                 if (!econ.has(player, penalty)) {
-                    player.sendMessage("§c余额不足，无法支付取消罚款 $" + String.format("%.0f", penalty));
+                    player.sendMessage("§c余额不足，无法支付取消" + fee);
                     return;
                 }
                 debit = econ.withdrawPlayer(player, penalty);
                 compensation = econ.depositPlayer(Bukkit.getOfflinePlayer(isPublisher ? quest.acceptorId() : quest.publisherId()), penalty);
                 refund = econ.depositPlayer(player, SettlementRules.cancellerRefund(quest.deposit()));
-                fee += " $" + String.format("%.0f", penalty);
             }
             message = "§e取消操作。" + fee + "扣除：" + receiptMessage(debit)
                     + " 对方收取罚款：" + receiptMessage(compensation) + " 你的押金返还：" + receiptMessage(refund);
