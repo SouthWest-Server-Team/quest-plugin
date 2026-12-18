@@ -1,19 +1,24 @@
 package com.xinantown.quest;
 
 import com.xinantown.quest.model.Quest;
-import com.xinantown.quest.model.QuestStatus;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
+import com.xinantown.quest.persistence.QuestStore;
+import com.xinantown.quest.persistence.YamlQuestStore;
 
 import java.io.File;
-import java.io.IOException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.logging.Logger;
 
+/**
+ * 委托数据的门面：缓存 + 变更回调。
+ *
+ * <p>落盘细节交给 {@link QuestStore}（生产用 {@link YamlQuestStore}），
+ * 本类只负责「读一次进缓存、写就整体覆盖、写完通知」。
+ */
 public class QuestDataManager {
 
     private final Logger logger;
-    private final File dataFile;
+    private final QuestStore store;
     private List<Quest> cache;
     /**
      * 委托数据变更回调。所有委托状态变更都必然经过 {@link #saveAll}，因此这是本插件
@@ -22,9 +27,15 @@ public class QuestDataManager {
     private volatile Runnable changeListener;
 
     public QuestDataManager(File dataFile, Logger logger) {
-        this.dataFile = dataFile;
+        this(new YamlQuestStore(dataFile, logger), logger);
+    }
+
+    /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
+    QuestDataManager(QuestStore store, Logger logger) {
+        this.store = store;
         this.logger = logger;
     }
+
 
     /**
      * 注册委托数据变更回调；每次成功写入后调用一次。
@@ -39,13 +50,14 @@ public class QuestDataManager {
 
     public synchronized List<Quest> loadAll() {
         if (cache != null) return new ArrayList<>(cache);
-        cache = loadFromDisk();
+        // 防御性拷贝：store 可能把内部列表直接交出来，缓存不能是它的别名。
+        cache = new ArrayList<>(store.loadAll());
         return new ArrayList<>(cache);
     }
 
     public synchronized void saveAll(List<Quest> quests) {
         this.cache = new ArrayList<>(quests);
-        saveToDisk(quests);
+        store.saveAll(quests);
         notifyChanged();
     }
 
@@ -56,74 +68,6 @@ public class QuestDataManager {
             listener.run();
         } catch (RuntimeException failure) {
             logger.warning("Quest change listener failed: " + failure);
-        }
-    }
-
-    private List<Quest> loadFromDisk() {
-        List<Quest> result = new ArrayList<>();
-        if (!dataFile.exists()) return result;
-
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(dataFile);
-        ConfigurationSection sec = cfg.getConfigurationSection("quests");
-        if (sec == null) return result;
-
-        for (String key : sec.getKeys(false)) {
-            ConfigurationSection q = sec.getConfigurationSection(key);
-            if (q == null) continue;
-            try {
-                result.add(new Quest(
-                        UUID.fromString(key),
-                        q.getString("title", ""),
-                        UUID.fromString(q.getString("publisherId", "")),
-                        q.getString("publisherName", ""),
-                        q.getBoolean("isTownQuest", false),
-                        q.getString("questType", "material"),
-                        q.getString("description", ""),
-                        q.getDouble("reward", 0),
-                        q.getDouble("deposit", 0),
-                        q.getLong("acceptDeadline", 0),
-                        q.getLong("completeDeadline", 0),
-                        QuestStatus.valueOf(q.getString("status", "OPEN")),
-                        q.contains("acceptorId") ? UUID.fromString(q.getString("acceptorId")) : null,
-                        q.getString("acceptorName", null),
-                        q.getBoolean("isTownAcceptor", false),
-                        q.getInt("rejectCount", 0),
-                        // 城邦归属（A10）：改造前落盘的数据没有这两个键 ⇒ null ⇒ 「无归属城邦委托」，
-                        // 数据保留、不静默丢弃（可见性/代表权规则见 QuestTownPolicy）。
-                        q.getString("townId", null),
-                        q.getString("townName", null)));
-            } catch (Exception e) {
-                logger.warning("Skipping invalid quest entry: " + key);
-            }
-        }
-        return result;
-    }
-
-    private void saveToDisk(List<Quest> quests) {
-        YamlConfiguration cfg = new YamlConfiguration();
-        ConfigurationSection sec = cfg.createSection("quests");
-        for (Quest q : quests) {
-            ConfigurationSection qs = sec.createSection(q.id().toString());
-            qs.set("title", q.title());
-            qs.set("publisherId", q.publisherId().toString());
-            qs.set("publisherName", q.publisherName());
-            qs.set("isTownQuest", q.isTownQuest());
-            qs.set("questType", q.questType());
-            qs.set("description", q.description());
-            qs.set("reward", q.reward());
-            qs.set("deposit", q.deposit());
-            qs.set("acceptDeadline", q.acceptDeadline());
-            qs.set("completeDeadline", q.completeDeadline());
-            qs.set("status", q.status().name());
-            if (q.acceptorId() != null) qs.set("acceptorId", q.acceptorId().toString());
-            if (q.acceptorName() != null) qs.set("acceptorName", q.acceptorName());
-            qs.set("isTownAcceptor", q.isTownAcceptor());
-            qs.set("rejectCount", q.rejectCount());
-            if (q.townId() != null) qs.set("townId", q.townId());
-            if (q.townName() != null) qs.set("townName", q.townName());
-        }
-        try { cfg.save(dataFile); } catch (IOException e) {
-            logger.severe("Failed to save quests: " + e.getMessage());
         }
     }
 }

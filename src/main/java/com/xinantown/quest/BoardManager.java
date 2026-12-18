@@ -2,29 +2,34 @@ package com.xinantown.quest;
 
 import com.xinantown.quest.model.Board;
 import com.xinantown.quest.model.QuestFilter;
+import com.xinantown.quest.persistence.BoardStore;
+import com.xinantown.quest.persistence.YamlBoardStore;
 import org.bukkit.Location;
-import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
-import java.io.IOException;
 import java.util.*;
 import java.util.logging.Logger;
 
 /**
  * Manages quest bulletin board placement and persistence.
+ *
+ * <p>落盘细节交给 {@link BoardStore}（生产用 {@link YamlBoardStore}）；
+ * 分组重算（BFS 连片）是领域逻辑，仍在本类，不进存储层。
  */
 public class BoardManager {
 
-    private final Logger logger;
-    private final File file;
+    private final BoardStore store;
     private final Map<String, Board> boards = new LinkedHashMap<>(); // id → board
     private int nextId = 1;
     private int nextGroupId = 1;
 
     public BoardManager(File dataFolder, Logger logger) {
-        this.file = new File(dataFolder, "boards.yml");
-        this.logger = logger;
+        this(new YamlBoardStore(dataFolder, logger), logger);
+    }
+
+    /** 注入口：测试用内存实现替换落盘介质，生产装配不经过这里。 */
+    BoardManager(BoardStore store, Logger logger) {
+        this.store = store;
         load();
     }
 
@@ -157,49 +162,15 @@ public class BoardManager {
     // ==================== Persistence ====================
 
     private void load() {
-        if (!file.exists()) return;
-        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file);
-
-        nextId = cfg.getInt("_next_id", 1);
-        nextGroupId = cfg.getInt("_next_group_id", 1);
-
-        ConfigurationSection boardsSec = cfg.getConfigurationSection("boards");
-        if (boardsSec == null) return;
-
-        for (String id : boardsSec.getKeys(false)) {
-            ConfigurationSection s = boardsSec.getConfigurationSection(id);
-            if (s == null) continue;
-            Board board = new Board(id,
-                    s.getString("world", "world"),
-                    s.getInt("x"), s.getInt("y"), s.getInt("z"),
-                    s.getString("type", "display"),
-                    s.getInt("group_id", 0),
-                    QuestFilter.fromString(s.getString("quest_filter", null)),
-                    // 城邦绑定（A10）：改造前落盘的板子没有该键 ⇒ null ⇒ 未绑定
-                    s.getString("townId", null));
-            boards.put(id, board);
-        }
+        BoardStore.Snapshot snapshot = store.load();
+        nextId = snapshot.nextId();
+        nextGroupId = snapshot.nextGroupId();
+        boards.clear();
+        boards.putAll(snapshot.boards());
     }
 
     private void save() {
-        YamlConfiguration cfg = new YamlConfiguration();
-        cfg.set("_next_id", nextId);
-        cfg.set("_next_group_id", nextGroupId);
-
-        ConfigurationSection boardsSec = cfg.createSection("boards");
-        for (var e : boards.entrySet()) {
-            ConfigurationSection s = boardsSec.createSection(e.getKey());
-            Board b = e.getValue();
-            s.set("world", b.world());
-            s.set("x", b.x()); s.set("y", b.y()); s.set("z", b.z());
-            s.set("type", b.type());
-            s.set("group_id", b.groupId());
-            s.set("quest_filter", b.questFilter().name());
-            if (b.townId() != null) s.set("townId", b.townId());
-        }
-
-        try { cfg.save(file); } catch (IOException ex) {
-            logger.severe("Failed to save boards.yml: " + ex.getMessage());
-        }
+        // 快照带上一份有序副本：store 只负责写，不许反向影响内存里的板子顺序。
+        store.save(new BoardStore.Snapshot(new LinkedHashMap<>(boards), nextId, nextGroupId));
     }
 }
