@@ -203,7 +203,10 @@ public class BoardMenuHandler implements Listener {
         if (econ == null) { player.sendMessage("§c经济系统未就绪。"); creationStates.remove(player.getUniqueId()); return; }
         double total = SettlementRules.publisherPrepayment(s.deposit, s.reward);
         if (!econ.has(player, total)) { player.sendMessage("§c余额不足！需要 $" + String.format("%.0f", total)); creationStates.remove(player.getUniqueId()); return; }
-        econ.withdrawPlayer(player, total);
+        if (!QuestPrepayment.confirmed(player, econ.withdrawPlayer(player, total))) {
+            creationStates.remove(player.getUniqueId());
+            return;
+        }
         long now = System.currentTimeMillis();
         int acceptDays = plugin.getConfig().getInt("accept-deadline-days", 7);
         int completeDays = plugin.getConfig().getInt("complete-deadline-days", 7);

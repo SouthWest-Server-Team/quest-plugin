@@ -121,7 +121,9 @@ public class QuestCommand implements CommandExecutor, TabCompleter {
         if (!econ.has(player, deposit)) {
             player.sendMessage("§c余额不足！需要支付押金 $" + String.format("%.0f", deposit)); return true;
         }
-        econ.withdrawPlayer(player, deposit);
+        if (!QuestPrepayment.confirmed(player, econ.withdrawPlayer(player, deposit))) {
+            return true;
+        }
 
         long newDeadline = System.currentTimeMillis() + 86400000L * plugin.getConfig().getInt("complete-deadline-days", 7);
         Quest accepted = found.accept(player.getUniqueId(), player.getName(),
